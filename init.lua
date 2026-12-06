@@ -58,9 +58,22 @@ if rawget(_G, "mcl_maps") and core.register_globalstep then
 end
 
 local charting = dofile(modpath .. "/charting.lua")
-local api = charting.install({storage = core.get_mod_storage(), structures = rawget(_G, "mcl_structures")})
+local api
+if system then
+	local storage = core.get_mod_storage()
+	local locator = dofile(modpath .. "/locate.lua").new(system.game, charting.KINDS)
+	local explorer_module = dofile(modpath .. "/explorer.lua")
+	local explorer = explorer_module.new({maps = system.maps, create = system.create, kinds = charting.KINDS})
+	api = charting.install({storage = storage, structures = rawget(_G, "mcl_structures"), locator = locator,
+		explorer = explorer})
+	system.locator, system.explorer = locator, explorer
+	system.treasure = dofile(modpath .. "/treasure.lua").install({
+		maps = system.maps, create = system.create, game = system.game, storage = storage, locator = locator,
+		explorer_module = explorer_module, S = S,
+	})
+end
 if not api then
-	core.log("warning", "[lv_maps] no explorer map charts: mcl_structures is missing or the mapgen has no structures")
+	core.log("warning", "[lv_maps] no explorer map charts: no structures they lead to in this world")
 end
 
 lv_maps = {
