@@ -72,7 +72,7 @@ assert(chart.sites[1].pos.x == 100, "nearest first")
 assert(charting.add_site(chart, {x = 0, y = -10, z = 2000}))
 assert(not charting.wants(chart), "three is enough")
 assert(not charting.add_site(chart, {x = 50, y = -10, z = 0}), "full")
-assert(charting.describe(chart, 80):find("full"))
+assert(charting.describe(chart, 38):find("full"))
 
 -- The walk: unlikely chunks passed within a budget, a likely one held until passed.
 chart = charting.new_chart("ocean_temple", {x = 0, y = 5, z = 0})
@@ -94,40 +94,60 @@ chart = charting.new_chart("ocean_temple", {x = 0, y = 5, z = 0})
 local dry = env_with(function() return 10 end)
 for _ = 1, 100 do if chart.done then break end charting.next_chunk(chart, dry, 100) end
 assert(chart.done and not charting.wants(chart))
-local passed, total = charting.progress(chart, 80)
+local passed, total = charting.progress(chart, charting.radius_chunks("ocean_temple", 80))
 assert(passed == total)
-assert(charting.describe(chart, 80):find("none within 3000"))
+assert(charting.describe(chart, 38):find("none within 3000"))
 
--- Sales: each player the nearest drawn site they haven't bought; the chart
--- keeps three ahead of its keenest buyer.
+-- Sales: the nearest drawn unsold site, the same for every buyer (Java maps a structure once per world); the chart
+-- keeps three unsold.
 chart = charting.new_chart("ocean_temple", {x = 0, y = 5, z = 0})
-charting.add_site(chart, {x = 100, y = -10, z = 0})
-charting.add_site(chart, {x = 500, y = -10, z = 0})
-charting.add_site(chart, {x = 900, y = -10, z = 0})
+local sold = {}
+charting.add_site(chart, {x = 100, y = -10, z = 0}, sold)
+charting.add_site(chart, {x = 500, y = -10, z = 0}, sold)
+charting.add_site(chart, {x = 900, y = -10, z = 0}, sold)
 local maps = {["100,-10,0"] = {id = "m1"}, ["900,-10,0"] = {id = "m3"}}
-local site, info, count = charting.choose(chart, "ann", maps)
+local site, info, count = charting.choose(chart, sold, maps)
 assert(site.pos.x == 100 and info.id == "m1" and count == 2, "only drawn sites")
-charting.note_bought(chart, "ann", site)
-site, info, count = charting.choose(chart, "ann", maps)
-assert(site.pos.x == 900 and count == 1, "past the undrawn one")
-assert(charting.choose(chart, "bob", maps).pos.x == 100, "another player starts at the nearest")
-assert(charting.most_bought(chart) == 1)
-assert(charting.wants(chart), "refills behind a sale")
-assert(charting.add_site(chart, {x = 1300, y = -10, z = 0}))
-assert(not charting.wants(chart) and not charting.add_site(chart, {x = 1700, y = -10, z = 0}))
-charting.note_bought(chart, "ann", chart.sites[3])
-assert(not charting.choose(chart, "ann", maps), "ann has every drawn one")
-assert(charting.reason(chart, "ann", maps) == "still charting the sea")
-assert(charting.reason(nil, "ann", maps, "woodland_cabin") == "still charting the woods")
+charting.note_sold(sold, site)
+site, info, count = charting.choose(chart, sold, maps)
+assert(site.pos.x == 900 and count == 1, "past the undrawn one, and the sold one is gone for everyone")
+assert(charting.sold_count(chart, sold) == 1)
+assert(charting.wants(chart, sold), "refills behind a sale")
+assert(charting.add_site(chart, {x = 1300, y = -10, z = 0}, sold))
+assert(not charting.wants(chart, sold) and not charting.add_site(chart, {x = 1700, y = -10, z = 0}, sold))
+charting.note_sold(sold, chart.sites[3])
+assert(not charting.choose(chart, sold, maps), "every drawn one sold")
+assert(charting.reason(chart, sold, maps) == "still charting the sea")
+assert(charting.reason(nil, sold, maps, "woodland_cabin") == "still charting the woods")
+assert(charting.reason(nil, sold, maps, "desert_temple") == "still charting the desert")
 chart.done = true
-assert(charting.reason(chart, "ann", maps) == "still charting the sea", "two left to draw")
+assert(charting.reason(chart, sold, maps) == "still charting the sea", "two left to draw")
 maps["500,-10,0"], maps["1300,-10,0"] = {id = "m2"}, {id = "m4"}
-charting.note_bought(chart, "ann", chart.sites[2])
-charting.note_bought(chart, "ann", chart.sites[4])
-assert(charting.reason(chart, "ann", maps) == "knows of no other ocean temple within 3,000 blocks")
+charting.note_sold(sold, chart.sites[2])
+charting.note_sold(sold, chart.sites[4])
+assert(charting.reason(chart, sold, maps) == "knows of no other ocean temple within 3,000 blocks")
 local empty = charting.new_chart("woodland_cabin", {x = 0, y = 5, z = 0})
 empty.done = true
-assert(charting.reason(empty, "ann", {}) == "knows of no woodland cabin within 6,000 blocks")
+assert(charting.reason(empty, {}, {}) == "knows of no woodland cabin within 6,000 blocks")
+assert(charting.describe(chart, 38, maps, sold):find("100,-10,0 (100 away, sold)", 1, true))
+
+-- Saves from before: what anyone bought is sold; maps drawn the old way are drawn again.
+local old = {charts = {a = {kind = "ocean_temple", sites = {}, bought = {ann = {["1,2,3"] = true}, bob = {["4,5,6"] = true}}}},
+	maps = {["1,2,3"] = {id = "192_overworld_-64_2_lv_ocean_temple1"}, ["7,8,9"] = {id = "lv_4", v = 2}}}
+charting.migrate(old)
+assert(old.sold["1,2,3"] and old.sold["4,5,6"] and old.charts.a.bought == nil)
+assert(old.maps["1,2,3"] == nil and old.maps["7,8,9"])
+
+-- Other kinds judge chunks by their structure's biomes: registered, else their own; none at all: any chunk.
+local desert = function() return "Desert" end
+assert(charting.likely("desert_temple", 0, 0, env_with(function() return 12 end, desert)))
+assert(not charting.likely("desert_temple", 0, 0, env_with(function() return 12 end)), "not desert")
+local swamp_env = env_with(function() return -3 end, function() return "Swampland_ocean" end)
+assert(charting.likely("witch_hut", 0, 0, swamp_env), "swamp huts stand in the shallows too")
+local registered = env_with(function() return -10 end, function() return "Savanna_ocean" end)
+registered.biomes = {warm_ocean_ruins = {"Savanna_ocean"}}
+assert(charting.likely("warm_ocean_ruins", 0, 0, registered), "the structure's own biome list")
+assert(charting.likely("mineshaft", 0, 0, env_with(function() return 12 end)), "anywhere")
 
 -- Old land: clusters of signature nodes, big enough, with the cabin's head nearby.
 local temple = charting.KINDS.ocean_temple.signature
@@ -186,9 +206,9 @@ local engine = {
 -- Maps are drawn by explorer_map.lua; here each draw waits for the test.
 local draws = {}
 local maps_stub = {draw = function(_, kind, pos, n, cb) draws[#draws + 1] = {kind = kind, pos = pos, n = n, cb = cb} end}
-local function drawn(i) draws[i].cb({id = "map" .. draws[i].n, kind = draws[i].kind}) end
+local function drawn(i) draws[i].cb({id = "map" .. draws[i].n, kind = draws[i].kind, v = 2}) end
 local charting_api = charting.install({engine = engine, storage = storage, structures = structures,
-	explorer_map = maps_stub})
+	explorer = maps_stub})
 assert(charting_api)
 -- A temple placed before any chart is seen, and offered to the chart made later.
 assert(structures.place_structure({x = 600, y = -8, z = 40}, {name = "ocean_temple"}) == true)
@@ -278,7 +298,7 @@ assert(not registered.lv_maps_charts.func("admin", "start"), "no player, no x,z"
 assert(not registered.lv_maps_charts.func("admin", "bogus"))
 -- "give": every drawn map of the chart nearest the player.
 local given = {}
-maps_stub.item = function(_, info) return info end
+maps_stub.item = function(info) return info end
 engine.get_player_by_name = function()
 	return {get_pos = function() return {x = 20, y = 0, z = 0} end,
 		get_inventory = function() return {add_item = function(_, _, stack)
@@ -302,8 +322,8 @@ do
 	local stack, note = api.take(CENTER, "ocean_temple", "rskj")
 	assert(stack and stack.id:find("^map"))
 	note()
-	assert(api.available(CENTER, "ocean_temple", "rskj") == n - 1, "one fewer for that player")
-	assert(api.available(CENTER, "ocean_temple", "other") == n)
+	assert(api.available(CENTER, "ocean_temple", "rskj") == n - 1, "one fewer")
+	assert(api.available(CENTER, "ocean_temple", "other") == n - 1, "for everyone")
 	local zero, why = api.available(CENTER, "woodland_cabin", "rskj")
 	assert(zero == 0 and why == "still charting the woods", "no woodland chart yet")
 	zero, why = api.available({x = 900, y = 0, z = 900}, "ocean_temple", "rskj")
@@ -319,8 +339,8 @@ assert(kinds.woodland_cabin)
 
 -- Not on singlenode, nor without mcl_structures; a disabled structure gets no chart.
 engine.get_mapgen_setting = function(k) return ({mg_name = "singlenode"})[k] end
-assert(not charting.install({engine = engine, storage = storage, structures = structures}))
-assert(not charting.install({engine = engine, storage = storage}))
+assert(not charting.install({engine = engine, storage = storage, structures = structures, explorer = maps_stub}))
+assert(not charting.install({engine = engine, storage = storage, explorer = maps_stub}))
 engine.get_mapgen_setting = function(k) return ({mg_name = "valleys", chunksize = "5", water_level = "1"})[k] end
 structures.is_disabled = function(name) return name == "woodland_cabin" end
 -- Charts saved by Living Villages before lv_maps are adopted into an empty world.
@@ -328,17 +348,19 @@ local old_state = serialized
 storage_data = {}
 serialized = nil
 emerges = {}
-local fresh = charting.install({engine = engine, storage = storage, structures = structures})
+local fresh = charting.install({engine = engine, storage = storage, structures = structures, explorer = maps_stub})
 assert(fresh)
 assert(not fresh.adopt("nothing"), "nothing to adopt")
 serialized = old_state
 assert(fresh.adopt("S") and storage_data.charting == "S")
 assert(charting.state.charts["ocean_temple@10,5,10"] and charting.state.maps["600,-8,40"])
-assert(fresh.available(CENTER, "ocean_temple", "other") >= 1, "its maps sell on")
+local _, _, unsold = charting.choose(charting.state.charts["ocean_temple@10,5,10"], charting.state.sold, charting.state.maps)
+assert(fresh.available(CENTER, "ocean_temple", "other") == (unsold or 0), "its maps sell on, sold ones not")
+assert(next(charting.state.sold), "what was sold stays sold")
 assert(not fresh.adopt("S"), "only into an empty world")
 storage_data = {}
 serialized = nil
-fresh = charting.install({engine = engine, storage = storage, structures = structures})
+fresh = charting.install({engine = engine, storage = storage, structures = structures, explorer = maps_stub})
 assert(not fresh.chart("woodland_cabin", CENTER), "the cabin is disabled")
 assert(fresh.chart("ocean_temple", CENTER))
 registered.step(0.1)

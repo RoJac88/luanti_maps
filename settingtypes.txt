@@ -1,3 +1,10 @@
 # A chart looks for ocean temples or woodland cabins by generating likely land around its
 # centre, one chunk at a time. Seconds between chunks: more is gentler on a busy server.
 lv_maps_charting_pause (Pause between chunks a chart generates) float 2 0 60
+
+# The largest scale a map can be zoomed out to: 0 is 128 blocks a side, 4 (Java's largest) 2048. Maps are drawn
+# whole, so a large map generates all its land at once.
+lv_maps_max_scale (Largest map scale) int 4 0 4
+
+# Seconds between redraws of an unlocked map around the player holding it.
+lv_maps_redraw_interval (Seconds between redraws of a held map) float 5 1 60

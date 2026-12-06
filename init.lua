@@ -1,19 +1,87 @@
--- lv_maps: explorer maps of structures found by generating land (charting.lua), drawn as
--- mcl_maps draws its own (explorer_map.lua). The global `lv_maps` is the API other mods use:
--- Living Villages' cartographers sell these maps when this mod is installed.
+-- lv_maps: maps as Minecraft Java has them, the same in VoxeLibre and Mineclonia, and explorer maps of structures.
+--
+-- The games' items stay (mcl_maps:filled_map, mcl_maps:empty_map); this mod draws them (on Java's grid, at scales 0
+-- to 4), shows them in hand with their markers, in item frames, and runs the cartography table. The global `lv_maps`
+-- is the explorer map API other mods use: Living Villages' cartographers sell these maps when this mod is installed.
 local core = minetest
 local modpath = core.get_modpath("lv_maps")
-local charting = dofile(modpath .. "/charting.lua")
+local S = core.get_translator and core.get_translator("lv_maps") or function(s) return s end
 
-local api = charting.install({storage = core.get_mod_storage(), structures = rawget(_G, "mcl_structures")})
+-- The map system, where the game has mcl_maps.
+local system
+if rawget(_G, "mcl_maps") and core.register_globalstep then
+	local game = dofile(modpath .. "/game.lua")
+	local data = dofile(modpath .. "/map_data.lua")
+	local render = dofile(modpath .. "/render.lua")
+	local markers = dofile(modpath .. "/markers.lua")
+
+	local function decorations(stack)
+		local list = core.deserialize(stack:get_meta():get_string("lv_maps:decorations"))
+		return type(list) == "table" and list or {}
+	end
+	local function label(stack)
+		local l = stack:get_meta():get_string("lv_maps:label")
+		return l ~= "" and l or S("Map")
+	end
+
+	-- The games' own pictures, for maps they drew that we haven't redrawn.
+	local native_load_map = mcl_maps.load_map
+	local maps = dofile(modpath .. "/maps.lua").install({
+		storage = core.get_mod_storage(), game = game, data = data, render = render,
+		native_texture = function(id, cb) return native_load_map(id, cb) end,
+	})
+	-- Item frames (and anything else) asking for a picture by id get ours.
+	function mcl_maps.load_map(id, cb)
+		local record = maps.get(id)
+		if record and (record.version > 0 or not record.native) then return maps.texture(record, cb) or false end
+		return native_load_map(id, cb)
+	end
+	-- The games' map HUDs look only at this; nil idles them, and ours (hud.lua) takes over.
+	function mcl_maps.load_map_item() return nil end
+
+	local create = dofile(modpath .. "/create.lua").install({
+		maps = maps, game = game, data = data, S = S, label = label,
+		copy_picture = maps.copy_picture,
+	})
+	local cartography = dofile(modpath .. "/cartography.lua").install({
+		maps = maps, create = create, game = game, data = data, S = S,
+	})
+	local frames = dofile(modpath .. "/frames.lua").install({
+		maps = maps, markers = markers, game = game, decorations = decorations,
+	})
+	local banners = dofile(modpath .. "/banners.lua").install({maps = maps, game = game, data = data})
+	local hud = dofile(modpath .. "/hud.lua").install({
+		maps = maps, markers = markers, game = game, data = data, decorations = decorations,
+	})
+	system = {game = game, data = data, render = render, markers = markers, maps = maps, create = create,
+		cartography = cartography, frames = frames, banners = banners, hud = hud, decorations = decorations, label = label, S = S}
+end
+
+local charting = dofile(modpath .. "/charting.lua")
+local api
+if system then
+	local storage = core.get_mod_storage()
+	local locator = dofile(modpath .. "/locate.lua").new(system.game, charting.KINDS)
+	local explorer_module = dofile(modpath .. "/explorer.lua")
+	local explorer = explorer_module.new({maps = system.maps, create = system.create, kinds = charting.KINDS})
+	api = charting.install({storage = storage, structures = rawget(_G, "mcl_structures"), locator = locator,
+		explorer = explorer})
+	system.locator, system.explorer = locator, explorer
+	system.treasure = dofile(modpath .. "/treasure.lua").install({
+		maps = system.maps, create = system.create, game = system.game, storage = storage, locator = locator,
+		explorer_module = explorer_module, S = S,
+	})
+end
 if not api then
-	core.log("warning", "[lv_maps] no explorer map charts: mcl_structures is missing or the mapgen has no structures")
+	core.log("warning", "[lv_maps] no explorer map charts: no structures they lead to in this world")
 end
 
 lv_maps = {
 	-- The structures it charts, by name: {label, radius, signature}, and their order.
 	KINDS = charting.KINDS,
 	ORDER = charting.ORDER,
+	-- The map system (nil without mcl_maps): its modules, for other parts of this mod.
+	system = system,
 }
 
 -- Whether `kind` can be charted in this world.
