@@ -86,6 +86,7 @@ function M.install(deps)
 		local layout = M.LAYOUTS[layout_name]
 		local record = maps.for_stack(stack)
 		if not record then return hide(player, slot) end
+		maps.validate(record)
 		local pos = player:get_pos()
 		local tex = maps.texture(record)
 		local light = engine.get_node_light(vector.offset(pos, 0, 0.5, 0)) or 15
@@ -187,7 +188,7 @@ function M.install(deps)
 		for _, player in ipairs(engine.get_connected_players()) do update(player) end
 	end)
 
-	return {carried = function(name) return carried[name] or {} end}
+	return {carried = function(name) return carried[name] or {} end, update = update, scan_carried = scan_carried}
 end
 
 return M

@@ -37,34 +37,52 @@ function M.install(deps)
 		return stack
 	end
 
-	-- Zooms the map on `stack` out one scale: a new map (Java resets it). Returns the new stack, or nil and why not.
-	function api.zoom(stack)
+	local function result_stack(stack, record)
+		local out = ItemStack(stack)
+		out:set_name(game.FILLED_MAP)
+		out:set_count(1)
+		data.fill_meta(out:get_meta(), record, engine.pos_to_string, deps.label(out))
+		return out
+	end
+
+	-- A zoom of the map on `stack`, not yet made: the stack it gives and a function making it (saving the new map
+	-- and drawing it). Or nil and why not. Java's zoom is a new map, one scale out.
+	function api.plan_zoom(stack)
 		local record = maps.for_stack(stack)
 		if not record then return nil, "not a map" end
 		local why = data.zoom_refusal(record, max_scale)
 		if why then return nil, why end
 		local zoomed = data.zoomed(record, maps.new_id(), maps.ranges)
-		maps.put(zoomed)
-		maps.draw(zoomed)
-		local out = ItemStack(stack)
-		out:set_name(game.FILLED_MAP)
-		out:set_count(1)
-		data.fill_meta(out:get_meta(), zoomed, engine.pos_to_string, deps.label(out))
+		return result_stack(stack, zoomed), function()
+			maps.put(zoomed)
+			maps.draw(zoomed)
+		end
+	end
+
+	-- Locking the map on `stack`, not yet done: the stack and a function doing it. Java makes a new locked map with
+	-- the same picture. Nil if locked already.
+	function api.plan_lock(stack)
+		local record = maps.for_stack(stack)
+		if not record then return nil, "not a map" end
+		if record.locked then return nil, "locked" end
+		local copy = data.locked_copy(record, maps.new_id())
+		return result_stack(stack, copy), function()
+			if record.transient then maps.put(record) end
+			deps.copy_picture(record, copy)
+		end
+	end
+
+	function api.zoom(stack)
+		local out, make = api.plan_zoom(stack)
+		if not out then return nil, make end
+		make()
 		return out
 	end
 
-	-- Locks the map on `stack`: a new locked map with the same picture. Returns the stack, or nil if locked already.
 	function api.lock(stack)
-		local record = maps.for_stack(stack)
-		if not record or record.locked then return nil end
-		if record.transient then record = maps.adopt(record) end
-		local copy = data.locked_copy(record, maps.new_id())
-		maps.put(copy)
-		deps.copy_picture(record, copy)
-		local out = ItemStack(stack)
-		out:set_name(game.FILLED_MAP)
-		out:set_count(1)
-		data.fill_meta(out:get_meta(), copy, engine.pos_to_string, deps.label(out))
+		local out, make = api.plan_lock(stack)
+		if not out then return nil, make end
+		make()
 		return out
 	end
 

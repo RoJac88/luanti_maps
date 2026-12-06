@@ -43,11 +43,18 @@ if rawget(_G, "mcl_maps") and core.register_globalstep then
 		maps = maps, game = game, data = data, S = S, label = label,
 		copy_picture = maps.copy_picture,
 	})
+	local cartography = dofile(modpath .. "/cartography.lua").install({
+		maps = maps, create = create, game = game, data = data, S = S,
+	})
+	local frames = dofile(modpath .. "/frames.lua").install({
+		maps = maps, markers = markers, game = game, decorations = decorations,
+	})
+	local banners = dofile(modpath .. "/banners.lua").install({maps = maps, game = game, data = data})
 	local hud = dofile(modpath .. "/hud.lua").install({
 		maps = maps, markers = markers, game = game, data = data, decorations = decorations,
 	})
 	system = {game = game, data = data, render = render, markers = markers, maps = maps, create = create,
-		hud = hud, decorations = decorations, label = label, S = S}
+		cartography = cartography, frames = frames, banners = banners, hud = hud, decorations = decorations, label = label, S = S}
 end
 
 local charting = dofile(modpath .. "/charting.lua")

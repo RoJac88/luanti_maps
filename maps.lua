@@ -133,6 +133,26 @@ function M.install(deps)
 			done = function(job, n) if n > 0 then publish(record, job.pixels) end end})
 	end
 
+	-- Validators drop markers whose frame or banner is gone: fn(record) -> true if it changed the record. Run for a
+	-- record at most every VALIDATE_SECONDS, when it is shown.
+	local validators, validated = {}, {}
+	local VALIDATE_SECONDS = 2
+	function api.add_validator(fn) validators[#validators + 1] = fn end
+	function api.validate(record)
+		if record.transient then return end
+		local now = engine.get_us_time()
+		if validated[record.id] and now - validated[record.id] < VALIDATE_SECONDS * 1e6 then return end
+		validated[record.id] = now
+		local dirty = false
+		for _, fn in ipairs(validators) do
+			if fn(record) then dirty = true end
+		end
+		if dirty then
+			api.put(record)
+			changed(record, "markers")
+		end
+	end
+
 	-- Gives `dst` (a new record, such as a locked copy) the picture `src` has now; drawn afresh if `src` has none.
 	function api.copy_picture(src, dst)
 		if src.version > 0 then

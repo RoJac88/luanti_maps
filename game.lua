@@ -8,8 +8,15 @@ G.is_mineclonia = G.id == "mineclonia"
 
 local function item_exists(name) return core.registered_items[name] ~= nil end
 
+-- The real name of an item (an alias resolved: Mineclonia aliases xpanes:* to mcl_panes:*).
+local function real(name)
+	return core.registered_aliases[name] or name
+end
+
 function G.glass_pane()
-	if item_exists("xpanes:pane_natural_flat") then return "xpanes:pane_natural_flat" end
+	for _, name in ipairs({"mcl_panes:pane_natural_flat", "xpanes:pane_natural_flat"}) do
+		if item_exists(name) then return real(name) end
+	end
 	return "mcl_panes:pane_natural_flat"
 end
 
