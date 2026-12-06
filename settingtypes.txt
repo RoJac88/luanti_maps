@@ -1,0 +1,3 @@
+# A chart looks for ocean temples or woodland cabins by generating likely land around its
+# centre, one chunk at a time. Seconds between chunks: more is gentler on a busy server.
+lv_maps_charting_pause (Pause between chunks a chart generates) float 2 0 60
